@@ -97,8 +97,8 @@ def processRecords(records):
         return False
 
 # Splunk Acknowledgement function if acknowledgement is enabled with retries
-def splunk_ack(url,channel,ack_json,cookies):
-    ack_url = url+'/ack?channel='+channel
+def splunk_ack(_url,channel,ack_json,cookies):
+    ack_url = _url+'/ack?channel='+channel
     retries = 0
     ack_retries = int(os.environ['ACK_RETRIES'])
     print("Ack Json",ack_json)
@@ -106,27 +106,28 @@ def splunk_ack(url,channel,ack_json,cookies):
         try:
             a = requests.post(ack_url, headers=authHeader, json=ack_json, verify=verify_ssl, cookies=cookies, timeout=request_timeout)
         except requests.exceptions.RequestException as e:
-            return "Connection Error"
-        if a.status_code != 200:
-            retries +=1 
-            continue
+            print(f"Non-fatal Connection Error in splunk_ack(): {str(e)}")
+            return False
         else:
-            a_response = json.loads(a.text)
-        if a_response['acks'][str(ack_json['acks'][0])] == True:
-            print("Ack Response:",a_response)
-            return True
-        else:
-            retries +=1
-    if retries >= ack_retries:
-        # Troubleshooting
-        if os.environ['DEBUG_DATA'].lower() == "true":
-            print("*********************Acknowledgement Debug Data*********************")            
-            print("Ack Retries:",ack_retries)                
-            print("Retry count:",retries)
-            print("Ack HTTP Status Code:",a.status_code)
-            print("Ack Response:",a_response)
-            print("********************************************************************") 
-        return False
+            if a.status_code != 200:
+                retries +=1 
+                continue
+            else:
+                a_response = json.loads(a.text)
+            if a_response['acks'][str(ack_json['acks'][0])] is True:
+                print("Ack Response:",a_response)
+                return True
+            else:
+                retries +=1
+    # Troubleshooting
+    if os.environ['DEBUG_DATA'].lower() == "true":
+        print("*********************Acknowledgement Debug Data*********************")            
+        print("Ack Retries:",ack_retries)                
+        print("Retry count:",retries)
+        print("Ack HTTP Status Code:",a.status_code)
+        print("Ack Response:",a_response)
+        print("********************************************************************") 
+    return False
 
 
 def lambda_handler(event, context):
@@ -146,42 +147,46 @@ def lambda_handler(event, context):
             try:
                 r = requests.post(raw_url, headers=authHeader, data=records, verify=verify_ssl, timeout=request_timeout)
             except requests.exceptions.RequestException as e:
-                print("Connection Error")
-                print("HTTP Response Code:",e)
-            if r.status_code == 200:
-                response = json.loads(r.text)
-                if response['text'] == 'Success':
-                    ack_json = {"acks":[response['ackId']]}
-                    # Check if ELB Cookies are set
-                    if len(cookie_name.strip()) > 0:
-                        cookies = {cookie_name: (r.headers['Set-Cookie'].split(";")[0]).split("=")[1]}
-                        print("response cookie",cookies)
-                    else:
-                        cookies = ""                        
-                    time.sleep(ack_wait_secs)
-                    ack = splunk_ack(url,channel,ack_json,cookies)                                                    
-                    if ack:
-                        print("Ingestion Success: With Acknowledgement")
-                    else:
-                        print("Acknowledgement Failed")                                
-                if response['text'] != 'Success':
-                    print("Ingestion failed")
-                    print(response)
+                print(f"Connection Error: {str(e)}")
+                raise ConnectionError(str(e)) from e
             else:
-                print("Connection Error")
-                print(r)
+                if r.status_code == 200:
+                    response = json.loads(r.text)
+                    if response['text'] == 'Success':
+                        ack_json = {"acks":[response['ackId']]}
+                        # Check if ELB Cookies are set
+                        if len(cookie_name.strip()) > 0:
+                            cookies = {cookie_name: (r.headers['Set-Cookie'].split(";")[0]).split("=")[1]}
+                            print("response cookie",cookies)
+                        else:
+                            cookies = ""                        
+                        time.sleep(ack_wait_secs)
+                        ack = splunk_ack(url,channel,ack_json,cookies)                                                    
+                        if ack is True:
+                            print("Ingestion Success: With Acknowledgement")
+                        else:
+                            print("Acknowledgement Failed")                                
+                    if response['text'] != 'Success':
+                        print("Ingestion failed")
+                        print(response)
+                else:
+                    print("Connection Error")
+                    print("HTTP Response:",r)
+                    raise ConnectionError(f"HTTP Response: {str(r)}")
 
         else:
             try:
                 r = requests.post(raw_url, headers=authHeader, data=records, verify=verify_ssl, timeout=request_timeout)
             except requests.exceptions.RequestException as e:
-                print("Connection Error")
-                print("HTTP Response Code:",e)
-            if r.status_code == 200:
-               print("Ingestion Success: Without Acknowledgement")     
+                print(f"Connection Error: {str(e)}")
+                raise ConnectionError(str(e)) from e
             else:
-                print("Connection Error")
-                print(r)
+                if r.status_code == 200:
+                    print("Ingestion Success: Without Acknowledgement")
+                else:
+                    print("Connection Error")
+                    print("HTTP Response:",r)
+                    raise ConnectionError(f"HTTP Response: {str(r)}")
     if os.environ['HEC_ENDPOINT_TYPE'] == 'event':  
         event_url=url+'/event'
         authHeader['X-Splunk-Request-Channel'] = channel   
@@ -203,42 +208,46 @@ def lambda_handler(event, context):
             try:
                 r = requests.post(event_url, headers=authHeader, data=ingest_data, verify=verify_ssl, timeout=request_timeout)
             except requests.exceptions.RequestException as e:
-                print("Connection Error")
-                print("HTTP Response Code:",e)
-            if r.status_code == 200:
-                response = json.loads(r.text)
-                if response['text'] == 'Success':
-                    ack_json = {"acks":[response['ackId']]}
-                    # Check if ELB Cookies are set
-                    if len(cookie_name.strip()) > 0:
-                        cookies = {cookie_name: (r.headers['Set-Cookie'].split(";")[0]).split("=")[1]}
-                        print("response cookie",cookies)
-                    else:
-                        cookies = ""                        
-                    time.sleep(ack_wait_secs)
-                    ack = splunk_ack(url,channel,ack_json,cookies)                                                    
-                    if ack:
-                        print("Ingestion Success: With Acknowledgement")
-                    else:
-                        print("Acknowledge Failed")                                
-                if response['text'] != 'Success':
-                    print("Ingestion failed")
-                    print(response)
+                print(f"Connection Error: {str(e)}")
+                raise ConnectionError(str(e)) from e
             else:
-                print("Connection Error")
-                print("HTTP Response Code:",r)
+                if r.status_code == 200:
+                    response = json.loads(r.text)
+                    if response['text'] == 'Success':
+                        ack_json = {"acks":[response['ackId']]}
+                        # Check if ELB Cookies are set
+                        if len(cookie_name.strip()) > 0:
+                            cookies = {cookie_name: (r.headers['Set-Cookie'].split(";")[0]).split("=")[1]}
+                            print("response cookie",cookies)
+                        else:
+                            cookies = ""                        
+                        time.sleep(ack_wait_secs)
+                        ack = splunk_ack(url,channel,ack_json,cookies)                                                    
+                        if ack is True:
+                            print("Ingestion Success: With Acknowledgement")
+                        else:
+                            print("Acknowledge Failed")                                
+                    if response['text'] != 'Success':
+                        print("Ingestion failed")
+                        print(response)
+                else:
+                    print("Connection Error")
+                    print("HTTP Response:",r)
+                    raise ConnectionError(f"HTTP Response: {str(r)}")
 
         else:
             try:
                 r = requests.post(event_url, headers=authHeader, data=ingest_data, verify=verify_ssl, timeout=request_timeout)
             except requests.exceptions.RequestException as e:
-                print("Connection Error")
-                print("HTTP Response Code:",e)
-            if r.status_code == 200:
-               print("Ingestion Success: Without Acknowledgement")     
+                print(f"Connection Error: {str(e)}")
+                raise ConnectionError(str(e)) from e
             else:
-                print("Connection Error")
-                print("HTTP Response Code:",r)
+                if r.status_code == 200:
+                    print("Ingestion Success: Without Acknowledgement")     
+                else:
+                    print("Connection Error")
+                    print("HTTP Response:",r)
+                    raise ConnectionError(f"HTTP Response: {str(r)}")
 
 
 
