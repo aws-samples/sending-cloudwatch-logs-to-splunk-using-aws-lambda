@@ -223,22 +223,22 @@ def lambda_handler(event, context):
                         print("Acknowledge Failed")                                
                 if response['text'] != 'Success':
                     print("Ingestion failed")
-                    print(response)
-            else:
-                print("Connection Error")
-                print("HTTP Response Code:",r)
+            #         print(response)
+            # # else:
+            #     print("Connection Error")
+            #     print("HTTP Response Code:",r)
 
-        else:
-            try:
-                r = requests.post(event_url, headers=authHeader, data=ingest_data, verify=verify_ssl, timeout=request_timeout)
-            except requests.exceptions.RequestException as e:
-                print("Connection Error")
-                print("HTTP Response Code:",e)
-            if r.status_code == 200:
-               print("Ingestion Success: Without Acknowledgement")     
-            else:
-                print("Connection Error")
-                print("HTTP Response Code:",r)
+        # else:
+        #     try:
+        #         r = requests.post(event_url, headers=authHeader, data=ingest_data, verify=verify_ssl, timeout=request_timeout)
+        #     except requests.exceptions.RequestException as e:
+        #         print("Connection Error")
+        #         print("HTTP Response Code:",e)
+        #     if r.status_code == 200:
+        #        print("Ingestion Success: Without Acknowledgement")     
+        #     else:
+        #         print("Connection Error")
+        #         print("HTTP Response Code:",r)
 
 
 
