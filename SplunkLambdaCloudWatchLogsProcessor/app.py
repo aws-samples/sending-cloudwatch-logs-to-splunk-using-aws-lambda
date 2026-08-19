@@ -221,8 +221,8 @@ def lambda_handler(event, context):
                         print("Ingestion Success: With Acknowledgement")
                     else:
                         print("Acknowledge Failed")                                
-            #     if response['text'] != 'Success':
-            #         print("Ingestion failed")
+                if response['text'] != 'Success':
+                    print("Ingestion failed")
             #         print(response)
             # # else:
             #     print("Connection Error")
